@@ -230,3 +230,12 @@ html:lang(en) #observer.expedition #expRadio{top:26%;max-width:75vw;text-align:c
  #expSail.oilVoyage #expMini{height:min(20vh,94px)}
  #expSail.oilVoyage #expConsole small{font-size:10px}
 }
+#observer.expedition :is(#expSetup,#expSail) :is(#seaSetupConditions,#seaHelmConditions) .seaTuneBody button{
+  min-height:35px;padding:4px 0;font-size:17px;
+}
+#observer.expedition :is(#expSetup,#expSail) :is(#seaSetupConditions,#seaHelmConditions) .seaTuneBody :is(.seaTuneClear,.seaTuneReset){
+  font-size:12px;white-space:nowrap;
+}
+#observer.expedition #expSail #expData:has(>details[open] .seaTune[open]){
+  width:min(360px,87vw);max-height:min(65vh,calc(100% - 140px));overscroll-behavior:contain;
+}

@@ -1,3 +1,4 @@
+import {cleanConditions,savedConditions,adjustedWeather} from './conditions.js';
 import {currentVesselKey} from './vessel-compat.js';
 import {applyCalls} from './amami-calls.js';
 import {restoreShodo} from './shodo-water.js';
@@ -34,6 +35,13 @@ function pinnaceTrim(r){
   return trim;
 }
 function portableTrim(entry){
+  if(entry.kind==='bridge'&&entry.conditions!==undefined){
+    const {conditions,...rest}=entry;
+    entry={...rest,...savedConditions(conditions)};
+  }else if(entry.kind==='ocean'&&entry.options?.conditions!==undefined){
+    const {conditions,...rest}=entry.options;
+    entry={...entry,options:{...rest,...savedConditions(conditions)}};
+  }
   if(!pinnaceEntry(entry)||!Object.hasOwn(entry,'rig'))return entry;
   const {rig,...data}=entry;
   const trim=pinnaceTrim(rig);
@@ -44,7 +52,7 @@ export function boatFrame(boat){return subset(boat,stateKeys);}
 export function gameEntry(s,{id,key,part,weather,drift}){
   const entry={kind:'bridge',id,key,part:+part,weather,drift,epoch:s.epoch,time:s.time,
     drive:s.own.spec.propulsion199,own:boatFrame(s.own),trip:subset(s.trip,tripKeys),
-    west:subset(s.west,s.west?.callBase?[...ownKeys,'callMask','ryukyuLeg']:westKeys),wx:subset(s.feed?.weather,wxKeys),free:!!s.freeSailing};
+    west:subset(s.west,s.west?.callBase?[...ownKeys,'callMask','ryukyuLeg']:westKeys),wx:subset(s.feed?.baseWeather??s.feed?.weather,wxKeys),...savedConditions(s.conditions),free:!!s.freeSailing};
   if(pinnaceEntry(entry)&&pinnaceBoat(s.own)){
     const trim=pinnaceTrim(s.own.rig);
     if(trim)entry.rig=trim;
@@ -73,7 +81,10 @@ export function restoreGame(s,entry){
   }
   if(s.feed?.weather){
     const wx=subset(entry.wx,wxKeys);
-    s.feed.weather=Object.freeze(Number.isFinite(wx.weatherFetched)?wx:{...s.feed.weather,...wx});
+    const base=Object.freeze(Number.isFinite(wx.weatherFetched)?wx:{...(s.feed.baseWeather??s.feed.weather),...wx});
+    s.conditions=cleanConditions(entry.conditions);
+    s.feed.baseWeather=base;
+    s.feed.weather=adjustedWeather(base,s.conditions);
   }
   s.trail=[{x:a.x,z:a.z}];s.freeSailing=!!entry.free;
   if(pinnaceEntry(entry)&&pinnaceBoat(s.own)){
@@ -87,8 +98,8 @@ export function restoreGame(s,entry){
 }
 export function seaEntry(s,opts){
   // The approach can be resumed on open water. Mooring is re-established on arrival.
-  return {kind:'ocean',id:s.id,key:s.ship.id,epoch:s.epoch,options:subset(opts,
-      'start end season formation role mode manual weather phenomenon easy rate permit lightSnow water'.split(' ')),
+  return {kind:'ocean',id:s.id,key:s.ship.id,epoch:s.epoch,options:{...savedConditions(opts.conditions),...subset(opts,
+      'start end season formation role mode manual weather phenomenon easy rate permit lightSnow water'.split(' '))},
     state:subset(s,oceanKeys),...(s.transfer?{transfer:subset(s.transfer,['seconds','leaving','sailed'])}:{}),iceState:subset(s.iceState,['timer','release','channel'])};
 }
 export function validEntry(a){

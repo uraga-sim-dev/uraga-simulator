@@ -12,6 +12,7 @@ import {gradeSecondFort,addSecondFort} from './second-fort.js';
 import {baySea} from './uraga-sea.js';
 import {waterFinish,waterLight} from './quay-water.js';
 import {clamp} from './simulation.js';
+import {conditionLimits} from './conditions.js';
 
 // A seamless, seeded height field. RG stores slopes and BA carries two
 // noise bands used for glints, shore colours, sky and propeller wash.
@@ -132,6 +133,7 @@ const coefficients=key=>'vec4('+waves.map(w=>w[key].toFixed(9)).join(',')+')';
 // Four times the RMS elevation of the short-wave bands. Extra energy
 // belongs to longer swell, not ever-steeper ripples beneath a small boat.
 const bandHeight=Math.sqrt(8*waves.reduce((sum,w)=>sum+w.a*w.a,0));
+const bandCrest=waves.reduce((sum,w)=>sum+w.a,0);
 export const swell=`
 uniform float time;
 uniform float swellGain;
@@ -752,13 +754,16 @@ export function environment(scene,terrain,coast) {
     windSpeed=clamp(Number(ms)||0,0,30);
     uniforms.wind.value=windSpeed;
     const measured=Number.isFinite(wave)&&wave>=0;
-    const height=measured?clamp(wave,0,4):0;
+    const manual=measured&&weather?.manualWave===true;
+    const height=measured?clamp(wave,0,manual?conditionLimits.wave:4):0;
     uniforms.waveHeight.value=height;
     // Significant wave height already includes swell. Split the variance,
     // so a high swell fraction does not add the same energy twice.
-    const swell=weather?.waveTime&&Number.isFinite(weather.swell)?clamp(weather.swell,0,height):0;
+    // A manual height replaces the whole spectrum, including a forecast
+    // swell and the automatic minimum ripple. Zero means no heave.
+    const swell=!manual&&weather?.waveTime&&Number.isFinite(weather.swell)?clamp(weather.swell,0,height):0;
     const shortHeight=Math.sqrt(Math.max(0,height*height-swell*swell));
-    const gain=measured?clamp(shortHeight/bandHeight,swell?0:.12,2.1):clamp(.25+windSpeed*.094,.25,2.2);
+    const gain=measured?clamp(shortHeight/bandHeight,manual||swell?0:.12,2.1):clamp(.25+windSpeed*.094,.25,2.2);
     uniforms.swellGain.value=gain;
     const amplitude=Math.sqrt(Math.max(0,height*height-(bandHeight*gain)**2)/8);
     const direction=(swell?weather.swellFrom:null)??weather?.waveFrom??from??322;
@@ -775,6 +780,7 @@ export function environment(scene,terrain,coast) {
     return uniforms.daylight.value=Number.isFinite(day)?clamp(day,0,1):1;
   }
   return {uniforms,updateSky,lightY,skyBox,water,land,surface,motion,setWind,setDaylight,windOverride:Number.isFinite(param)&&param>=0?windSpeed:null,get wind(){return windSpeed;},
+    get maxCrest(){return bandCrest*uniforms.swellGain.value+uniforms.longWave.value.z;},
     update(camera,b,time,tender,reduced=false) {
     updateFort?.(camera.position,reduced);
     finish.update(scene.userData.quayFinish,camera.position);

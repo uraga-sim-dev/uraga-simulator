@@ -1,3 +1,4 @@
+import {KNOT} from './dynamics.js';
 import {unproject} from './coordinates.js';
 
 // Model estimate at the chosen simulator start, never the user's device location.
@@ -111,7 +112,21 @@ export function nearestHour(times,epoch,maxGap=1800000){
 // Keep the dedicated tidal models and interpolated SMOC grid. Never add an
 // ocean-current estimate on top of the same water mass or a manual override.
 export function departureCurrent(sim,local){
+  const c=sim.conditions;
+  if(c?.current!=null||c?.set!=null){
+    // Replace the drift vector, never add the sampled and specified flows.
+    // An unspecified component still follows the original sampler.
+    const base=c.current!=null&&c.set!=null?null:sampledCurrent(sim,local);
+    const speed=c.current!=null?c.current*KNOT:(base?.speed??0);
+    const direction=c.set??base?.direction??0;
+    const theta=direction*Math.PI/180;
+    return {manual:true,speed,direction,vx:speed*Math.sin(theta),vz:-speed*Math.cos(theta)};
+  }
   if(sim.driftOff)return null;
+  return sampledCurrent(sim,local);
+}
+
+function sampledCurrent(sim,local){
   const w=sim.feed?.weather;
   if(!Number.isFinite(w?.currentSpeed)||!Number.isFinite(w.currentTo)||!nearDeparture(w,sim.own)
     ||local?.live||sim.west&&(sim.west.flow&&sim.west.flow!=='archive'||sim.west.local||sim.west.inKuru||

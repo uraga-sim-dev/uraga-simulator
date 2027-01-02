@@ -242,7 +242,7 @@ export async function newScene(T,tools,canvas,glass,start,preset='auto'){
     const h=s.heading*rad,len=s.ship.length,thick=ice?.conc??w.pack?.conc??0;
     const near=ports.some(p=>p.region===s.region&&offset(p,s).d<2700);
     const calm=(near?.31:1)*(1-.078*thick);
-    env.setWind(w.windMS*calm,w.wave*calm,w.waveDir);
+    env.setWind(w.windMS*calm,w.wave*calm,w.waveDir,w.manualWave?w:undefined);
     env.updateSky(s.epoch,s);
     const lights=polarSky?.(s,w,solar,now,time,detail);
     const light=u.sunVector.value;
@@ -327,9 +327,11 @@ export async function newScene(T,tools,canvas,glass,start,preset='auto'){
         const y=buoy?5:s.dock.linesOnly?clamp(len*.047+1.3,2.8,10):s.ship.id==='lng'?15:10;
         camera.position.x+=x;camera.position.z+=z;
         camera.position.y+=y-len*.085;
+        if(w.manualWave)camera.position.y=Math.max(camera.position.y,env.maxCrest+.25);
         camera.lookAt(x,y,z);
       }else{
         const rise=gulf&&s.ship.id==='vlccBlack'?(H<=560?.088:W<=900?.055:0):0;
+        if(w.manualWave)camera.position.y=Math.max(camera.position.y,env.maxCrest+.25);
         camera.lookAt(0,len*.089-range*rise,0);
       }
     }

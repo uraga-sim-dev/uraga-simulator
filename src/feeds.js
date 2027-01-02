@@ -290,15 +290,15 @@ export function renderFeeds(sim,t,tr,now,busy,defaultWind=8){
   const note=sim.traffic.some(t=>t.fishingRun)?tr('操業漁船は模擬・避航は推算','Simulated fishing and avoidance'):
     sim.mode==='encounter'&&!f.real&&!f.morning?tr('大型コンテナ船・巡視船は模擬船','Simulated container ship / JCG'):tr('航路追従・避航は推算','Simulated tracks');
   t('projectionNote',busy?'':note+(nearRail?tr(' · ゆりかもめは時刻表から推定',' · Yurikamome estimated from timetable'):''));
-  t('currentStatus',busy?'':c?(foreign&&!c.pointForecast?tr('推定流 ','Model '):c.live?tr('表層流予報 ','Forecast '):tr('表層流・保存予報 ','Saved forecast '))+dir+'  '+(c.speed/KNOT).toFixed(2)+' kt':
+  t('currentStatus',busy?'':c?.manual?tr('指定潮流 ','Custom current ')+dir+'  '+(c.speed/KNOT).toFixed(2)+' kt':c?(foreign&&!c.pointForecast?tr('推定流 ','Model '):c.live?tr('表層流予報 ','Forecast '):tr('表層流・保存予報 ','Saved forecast '))+dir+'  '+(c.speed/KNOT).toFixed(2)+' kt':
     tr('表層流　予報範囲外・未適用','Current unavailable · not applied'));
   const coords=p=>Math.abs(p.lat).toFixed(4)+(p.lat<0?'°S ':'°N ')+Math.abs(p.lon).toFixed(4)+(p.lon<0?'°W':'°E');
   const source=c?.source||'';
   const currentSource=source==='海上保安庁推算値を補間・局地流は模擬'?
     tr(source,'Interpolated JCG predictions · local currents simulated'):
     tr(source,source.replace(/^[ぁ-龠・]+ \/ /,''));
-  document.getElementById('currentStatus').title=!busy&&c?currentSource+' · '+stamp(c.time)+' JST · '+coords(c.station):'';
-  const kind=w?.airSaved?tr('保存気象','Saved weather'):w?.preset?(f.weatherMissing||w.airFallback?tr('気象欠測・代用','Fallback'):tr('設定','Preset')):w?tr('気象推算 ','Model ')+timeFmt.format(w.time).slice(0,5):'';
+  document.getElementById('currentStatus').title=!busy&&c&&!c.manual?currentSource+' · '+stamp(c.time)+' JST · '+coords(c.station):'';
+  const kind=w?.manualWind?tr('指定風','Custom wind'):w?.airSaved?tr('保存気象','Saved weather'):w?.preset?(f.weatherMissing||w.airFallback?tr('気象欠測・代用','Fallback'):tr('設定','Preset')):w?tr('気象推算 ','Model ')+timeFmt.format(w.time).slice(0,5):'';
   t('weatherStatus',busy?'':w?kind+' · '+(w.preset==='rough'?tr('荒天','Rough'):skyText(w.code,tr))+
     (w.temperature==null?'':' '+w.temperature.toFixed(1)+'°C')+' · '+(w.from==null?'':deg(w.from)+' ')+w.wind.toFixed(1)+' m/s':
     (f.real||f.morning?tr('気象取得不可 · ','No weather · '):'')+tr('設定風速 ','Preset wind ')+defaultWind+' m/s');
@@ -317,9 +317,9 @@ export function renderFeeds(sim,t,tr,now,busy,defaultWind=8){
   if(extra){
     const {wave,visibility,mmh,rain}=seaConditions(w);
     const precip=mmh!=null?mmh.toFixed(1)+' mm/h':rain?tr('雨量推定','Rain est.'):tr('降水量不明','Rain n/a');
-    extra.textContent=busy||!w?'':tr('視程 ','Vis ')+formatDistance(visibility)+' · '+precip+' · '+(w.wave==null?tr('推定波 ','Est. '):tr('波 ','Wave '))+wave.toFixed(1)+' m';
+    extra.textContent=busy||!w?'':tr('視程 ','Vis ')+formatDistance(visibility)+' · '+precip+' · '+(w.manualWave?tr('指定波高 ','Custom waves '):w.wave==null?tr('推定波 ','Est. '):tr('波 ','Wave '))+wave.toFixed(1)+' m';
     extra.title=w?(mmh!=null?tr('降水量は時間換算。','Rate equivalent. ')+(w.preset?'':(w.hourlyRain?'Open-Meteo hourly · ':'')+w.precipitation+' mm / '+w.interval/60+' min. '):tr('降水量は未取得。','Precipitation unavailable. '))+
-      tr('画面の視程下限は','Minimum display visibility ')+formatDistance(MIN_VISIBILITY)+tr('。','. ')+(w.waveTime?'Open-Meteo Marine · '+stamp(w.waveTime)+' JST':w.preset?tr('波高は設定値。','Preset wave height.'):tr('波高は風速から推定。','Wave height estimated from wind.')):'';
+      tr('画面の視程下限は','Minimum display visibility ')+formatDistance(MIN_VISIBILITY)+tr('。','. ')+(w.manualWave?tr('波高は手動指定。','Custom wave height.'):w.waveTime?'Open-Meteo Marine · '+stamp(w.waveTime)+' JST':w.preset?tr('波高は設定値。','Preset wave height.'):tr('波高は風速から推定。','Wave height estimated from wind.')):'';
   }
   if(wx)wx.title=w?(w.preset?tr('設定値 · ','Preset · '):'Open-Meteo · ')+stamp(w.time)+' JST · '+coords(w)+
     tr(' · 風向は吹いてくる方位',' · wind from')+(w.cloud==null?'':tr(' · 雲量 ',' · Cloud ')+w.cloud+'%')+

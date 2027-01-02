@@ -1,3 +1,5 @@
+import {cleanConditions} from './conditions.js';
+
 // UTC throughout. Do not attach today's observations to a seasonal voyage.
 const sky={temperature_2m:'temp',apparent_temperature:'feels',relative_humidity_2m:'humidity',
   pressure_msl:'pressure',wind_speed_10m:'windMS',wind_direction_10m:'windDir',
@@ -112,6 +114,30 @@ export function forecast(s,record){
   w.visibility=clamp(Math.min(w.visibility,({'吹雪':350,'地吹雪':1000,'降雪':3200,'みぞれ':3700,'凍雨':3500,'雨':7000})[w.kind]??50000),60,50000);
   if(!(w.period>0))w.period=5;
   w.source=source;
+  // Apply only selected fields to this sample. Keep the live series and
+  // seasonal model intact so a reset immediately follows the ship again.
+  if(s.conditions){
+    const {wind,from,wave,current,set}=cleanConditions(s.conditions);
+    const fields=[];
+    if(wind!=null){
+      w.windMS=wind;
+      w.gust=wind*1.38;
+      fields.push('風速');
+    }
+    if(from!=null){w.windDir=from;fields.push('風向');}
+    if(wave!=null){
+      const ratio=Math.hypot(w.windWave,w.swell);
+      w.windWave=ratio?wave*w.windWave/ratio:wave;
+      w.swell=ratio?wave*w.swell/ratio:0;
+      w.wave=wave;
+      w.manualWave=true;
+      fields.push('波高');
+    }
+    if(current!=null){w.currentKt=current;fields.push('流速');}
+    if(set!=null){w.currentDir=set;fields.push('流向');}
+    if(current!=null||set!=null)w.manualCurrent=true;
+    if(fields.length)w.source+='　手動指定 '+fields.join('・');
+  }
   return w;
 }
 export function accretion(s,w,dt){

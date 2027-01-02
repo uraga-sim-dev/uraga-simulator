@@ -1,3 +1,4 @@
+import {conditionControls} from './condition-controls.js';
 import {approachPatrol} from './patrol-register.js';
 import {sadoSite,sadoFits} from './sado-ports.js';
 import {beachPart} from './transport-landing.js';
@@ -116,7 +117,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
         <details id="launchTuning">
           <summary id="launchFine"></summary>
         <fieldset>
-          <legend id="launchConditions"></legend>
+          <legend id="launchConditionsLegend"></legend>
           <div class="launchGroup" id="launchTimes">
             <button type="button" id="launchFixed"></button>
             <button type="button" id="launchNoon"></button>
@@ -133,6 +134,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
           <label id="launchSky"><span id="launchSkyLabel"></span><select id="launchWeather">
             <option value="fair"></option><option value="auto" selected></option><option value="rain"></option><option value="fog"></option><option value="rough"></option>
           </select></label>
+          <div id="launchConditions"></div>
           <label><span id="launchQualityLabel"></span><select id="launchQuality"></select></label>
           <label id="launchSceneBox" hidden><span id="launchSceneLabel"></span>
             <select id="launchScene" aria-describedby="launchHint"></select></label>
@@ -200,6 +202,17 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     </div>`;
   document.body.append(dialog);
   const $=id=>byId('launch'+id);
+  const tune=conditionControls($('Conditions'),{english,onChange:values=>{
+    if(values.current!=null||values.set!=null)$('Current').checked=true;
+    conditions(mode);
+    check();
+  }});
+  function clearDrift(){
+    const {current,set,...rest}=tune.get();
+    tune.set(rest);
+  }
+  $('Current').addEventListener('change',()=>{if(!$('Current').checked)clearDrift();});
+  const overrides=()=>$('Conditions').hidden?{}:tune.get();
   $('Quality').onchange=()=>{const field=byId('graphicsQuality');field.value=$('Quality').value;field.dispatchEvent(new Event('change'));};
   const set=(id,ja,en)=>{$(id).textContent=tr(ja,en);};
   const source=byId('situation');
@@ -373,7 +386,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     set('Sub',...(!selectedShip||selectedShip==='container'
       ?['操船シミュレーター','Ship Simulator']
       :['背景はコンテナ船200m級','Cover · 200 m container']));
-    preview?.(at,$('Weather').value);
+    preview?.(at,$('Weather').value,overrides());
     selected($('Capture'),mode==='capture');
     if(regions[$('Route').value]?.long){
       $('Hint').textContent=tr('架空交通・参考線は推定です。','Synthetic traffic · estimated routes.');
@@ -485,6 +498,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
   function parts(){
     const id=$('Route').value;
     $('Current').parentNode.hidden=id==='ondoKure'||id==='syowa';
+    $('Conditions').hidden=id==='syowa';
     const choices=launchParts(byId('westPart').options,id);
     if(id==='ikiTsushima')choices.sort((a,b)=>Number(viaAshibe(+b.value))-Number(viaAshibe(+a.value)));
     options($('Part'),choices,id==='ikiTsushima'?'144':'0');
@@ -631,7 +645,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     set('English','EN','JA');
     $('English').title=tr('English','Japanese');
     set('Vessels','船の変更','Change vessel');
-    set('Options','時刻・画質','Time & graphics');
+    set('Options','時刻・気象・画質','Time, weather & graphics');
     set('Map','地図から探す','Browse map');
     set('ExtraHead','おまけ','Extras');
     set('Exercises','体験・訓練','Activities');
@@ -673,12 +687,12 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     $('Drive199').replaceChildren(...Object.entries(driveChoices199).map(([key,labels])=>new Option(tr(...labels),key)));
     $('Drive199').value=prevDrive||'twin';
     set('PartLabel','開始地点','Starting point');
-    set('Conditions','開始条件','Conditions');
+    set('ConditionsLegend','開始条件','Conditions');
     set('Fixed','朝 8 時','08:00');
     set('Noon','昼 12 時','12:00');
     set('Dusk','夕 4 時','16:00');
     set('Night','夜 8 時','20:00');
-    set('SkyLabel','天候','Weather');
+    set('SkyLabel','天候','Weather');tune.language();
     const skies=[['晴れ・微風','Clear · light breeze'],['出航時の気象・海況','Weather & sea at departure'],['雨','Rain'],['霧','Fog'],['荒天','Rough seas']];
     [...$('Weather').options].forEach((o,i)=>o.textContent=tr(...skies[i]));
     set('CurrentLabel','潮流を適用','Current drift');
@@ -798,7 +812,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     source.value=$('Route').value;
     if(region!=='tokyo')byId('westShip').value=$('Ship').value;
     byId('westPart').value=$('Part').value;
-    close();start(mode==='capture'?'capture':'morning',instant(),$('Current').checked,$('Weather').value,simulated(),$('Drive199').value,selectedScene());
+    close();start(mode==='capture'?'capture':'morning',instant(),$('Current').checked,$('Weather').value,simulated(),$('Drive199').value,selectedScene(),overrides());
   }
   const choice=$('Chart');
   $('Form').onsubmit=e=>{
@@ -876,7 +890,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
     }
     if(shibaura){
       $('Hour').value=12;$('Minute').value=0;timeEdited=true;
-      $('Current').checked=false;$('Weather').value='fair';
+      $('Current').checked=false;clearDrift();$('Weather').value='fair';
       conditions('fixed');check();
     }
     $('Start').focus({preventScroll:true});
@@ -898,6 +912,7 @@ export function createLaunch({start,continueSailing,english,preview,prepareDepar
   byId('atlasTools').append(language);
   language.onclick=()=>byId('language').click();
   window.addEventListener('uraga-language',()=>{
+    tune.language();
     language.textContent=tr('EN','JA');language.title=tr('English','Japanese');
     if(dialog.open&&dialog.classList.contains('atlasOpen'))home(false);
     else if(dialog.open&&dialog.classList.contains('directStart')&&!dialog.classList.contains('launchAtGoal'))home();

@@ -1,0 +1,43 @@
+/* One control for the departure form and the compact weather drawers. */
+#helmConditions,#launchConditions,#seaSetupConditions,#seaHelmConditions{grid-column:1/-1;min-width:0;width:100%;box-sizing:border-box}
+#launchConditions{margin:7px 0}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTune{
+  display:block;box-sizing:border-box;min-width:0;width:100%;padding:0;margin:0;overflow:visible;
+  border:1px solid #547182;border-radius:7px;background:#102d40;color:#f4fbff;font:normal 14px/1.35 system-ui,sans-serif;text-align:left;
+}
+.seaTune summary{cursor:pointer;list-style:none}
+.seaTune summary::-webkit-details-marker{display:none}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTune summary{
+  box-sizing:border-box;display:flex;gap:6px;align-items:center;justify-content:flex-start;margin:0;
+  font:600 13px/1.3 system-ui,sans-serif;padding:7px 8px;min-height:35px;color:#f4fbff;letter-spacing:0
+}
+.seaTune summary::before{content:'▸';color:#9ce6e2}
+.seaTune[open] summary::before{content:'▾'}
+.seaTune summary strong{font-size:12px;margin-left:auto;color:#a1ede4;white-space:nowrap}
+.seaTuneBody{padding:0 7px 7px;container-type:inline-size}
+#oceanData:has(.seaTune[open]) #aisDetails{position:static;justify-self:end;align-self:center}
+.seaTuneBody p{white-space:pre-line;margin:0 1px 6px;color:#cde1e8;font:normal 12px/1.48 system-ui,sans-serif}
+.seaTune .seaTuneRow{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(54px,1.3fr) 34px 44px;align-items:center;gap:3px;padding:3px 0;border-top:1px solid #ffffff18}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTuneRow label{
+  display:block;min-width:0;padding:0;margin:0;font:600 12px/1.24 system-ui,sans-serif;color:#f0f6fa;text-align:left
+}
+.seaTune .seaTuneRow label small,.seaTune .seaTuneRow label span{display:block;margin:0;font:inherit;color:inherit;white-space:normal;letter-spacing:0}
+.seaTune .seaTuneRow label small{color:#acc5d2;font-size:11px}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTuneBody :is(button,input){
+  appearance:none;-moz-appearance:textfield;box-sizing:border-box;border-radius:5px;min-width:0;min-height:35px;width:100%;height:auto;touch-action:manipulation;
+  margin:0;padding:4px 0;border:1px solid #638495;color:#f4f9fa;letter-spacing:0;text-align:center;display:block;cursor:pointer;
+  background:#1b4053;font:600 17px/1.25 system-ui,sans-serif
+}
+.seaTune input::-webkit-inner-spin-button,.seaTune input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTuneBody input{cursor:text;background:#071f2d;font-size:16px;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
+.seaTune input::placeholder{color:#afc9d2;font-size:12px;opacity:1}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTuneRow.manual input{border-color:#96e4db;color:#9af3e6}
+:is(#launchConditions,#helmConditions,#seaSetupConditions,#seaHelmConditions) .seaTuneBody :is(.seaTuneReset,.seaTuneClear){font-size:12px}
+.seaTune .seaTuneReset{margin-top:4px}
+.seaTune :disabled{opacity:.58}
+.seaTune :focus-visible{outline:2px solid #ffd089;outline-offset:1px}
+.seaTune input:invalid{outline:2px solid #ffad76}
+@container(max-width:238px){.seaTune .seaTuneRow{grid-template-columns:minmax(0,1fr) 27px 48px 27px 37px;gap:2px}}
+@media(min-width:681px) and (min-height:531px){
+  body:has(#helmConditions) #oceanData:not(.folded):has(.seaTune[open]){width:min(317px,46vw);max-width:none;min-height:0;max-height:calc(100dvh - 138px)!important;overflow-y:auto;overscroll-behavior:contain;z-index:14}
+}

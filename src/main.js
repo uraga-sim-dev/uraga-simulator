@@ -1,3 +1,5 @@
+import {conditionControls} from './condition-controls.js';
+import {adjustedWeather,cleanConditions} from './conditions.js';
 import {voyageClock,watchVoyage} from './voyage-clock.js';
 import {nearestNetBuoy} from './net-buoys.js';
 import {sadoSite,sadoFits,sadoStarts} from './sado-ports.js';
@@ -181,6 +183,7 @@ function run(){
     if((shipRegister[o.value]?.carrierPeriod||shipRegister[o.value]?.periodExtra)||/^(liner1912|escort197|escort248|escort150|escort161|escort133|opv90|transport80|transport120|lha257|escort190|usCruiser|usCarrier|carrier337|historic132|kurofune|historic263|destroyer129|destroyer118a|destroyer118b|tugPractice|anchorPractice|taura|yoshikura|pivot|harumi)/.test(o.value)||o.value.endsWith('-harumiRun'))extraGroup.append(o);
   }
   select.append(extraGroup);
+  let manualSea={};
   let flow='archive',chosenEpoch=presetTime(12),drift=true,previewEpoch=null,sky='fair';
   for(const [label,ids] of [
     ['日本の水道・港',sailingRegions.filter(id=>itineraries[id]&&regions[id].domestic)],
@@ -544,12 +547,13 @@ function run(){
       const advisory=bisanLaunch(id,ships[key],{night,visibility:w&&seaConditions(w).visibility},en);
       return {...result,message:[result?.message,advisory].filter(Boolean).join('　')};
     },
-    preview:(at,weather)=>{
+    preview:(at,weather,conditions)=>{
       previewEpoch=at??Date.now();
-      cover.feed.weather=presetWeather(weather,cover.own,previewEpoch)??savedWeather(cover.own,previewEpoch)??presetWeather('fair',cover.own,previewEpoch);
+      cover.feed.weather=adjustedWeather(presetWeather(weather,cover.own,previewEpoch)??savedWeather(cover.own,previewEpoch)??presetWeather('fair',cover.own,previewEpoch),conditions);
       view.center();view.orbit(-95,9);view.zoom(.94);mapDirty=true;
     },
-    start:(mode,at,enabled,weather,simulated,drive199,scene)=>{
+    start:(mode,at,enabled,weather,simulated,drive199,scene,conditions)=>{
+      manualSea=cleanConditions(conditions);
       ships.ferry199=configure199(shipRegister.ferry199,drive199);
     ambience.depart();
     sky=weather;
@@ -568,6 +572,32 @@ function run(){
   const tugDrill=tugExercise(cover,tr,()=>{sailing.reset();mapDirty=true;});
   const cargoPanel=landingPanel();
   const ambience=setupAmbience(tr);
+  const helmTune=conditionControls($('helmConditions'),{english:()=>en,
+    sample:()=>{
+      const w=sim?.feed?.weather,c=sim?.current;
+      return {wind:w?.wind,from:w?.from,wave:w&&seaConditions(w).wave,current:c?.speed/KNOT,set:c?.direction};
+    },
+    onChange:values=>{
+      if(!sim?.feed||sim.syowa)return;
+      const prior=sim.conditions??{};
+      sim.conditions=manualSea=values;
+      sim.driftOff=!drift&&values.current==null&&values.set==null;
+      // Keep the unmodified weather for per-field resets and a new feed for rewind.
+      const base=sim.feed.baseWeather??sim.feed.weather??presetWeather('fair',sim.own,sim.epoch);
+      sim.feed={...sim.feed,baseWeather:base,weather:adjustedWeather(base,values)};
+      if(sim.currentAt&&(prior.current!==values.current||prior.set!==values.set))
+        setWater(sim,sim.epoch,sim.currentAt);
+      if(prior.wind!==values.wind||prior.from!==values.from){
+        if(sim.own.rig)sim.own.rig.userWind=false;
+        if(sim.anchor&&!sim.anchor.override){
+          sim.anchor.wind=sim.feed.weather.wind??5;
+          sim.anchor.from=sim.feed.weather.from??0;
+        }
+      }
+      feedClock=-1;mapDirty=true;
+    }
+  });
+  window.addEventListener('uraga-language',()=>helmTune.language());
   const updateRig=cadetPanel(()=>sim,()=>en,()=>setBow(true));
   const bridgeSounds=setupBridgeSounds({getSim:()=>sim,english:()=>en});
   $('bridgeSoundsPanel').addEventListener('input',({target})=>{
@@ -577,7 +607,7 @@ function run(){
   });
   const boats=tenderPanel(()=>sim,tr,()=>{keys.clear();setBow(false);setClean(false);if(navMap.active)navMap.close();mapDirty=true;});
   const recovery=rescueUI({ships,getSim:()=>sim,english:()=>en,home:returnHome,start:cfg=>{
-    previewEpoch=null;select.value='free';sky='fair';chosenEpoch=cfg.epoch;drift=true;captured=null;request={at:chosenEpoch,ids:[],rescue:cfg};
+    manualSea={};previewEpoch=null;select.value='free';sky='fair';chosenEpoch=cfg.epoch;drift=true;captured=null;request={at:chosenEpoch,ids:[],rescue:cfg};
     ambience.depart();restart('morning');view.orbit(235,35);
   },prepare:view.prepareDeparture,horn});
   function record(){
@@ -603,12 +633,13 @@ function run(){
     if(check.blocked)throw Error(check.message||'この船では再開できません');
     ships.ferry199=configure199(shipRegister.ferry199,a.drive);
     $('westShip').value=key;$('westPart').value=a.part;select.value=id;
+    manualSea=cleanConditions(a.conditions);
     chosenEpoch=a.epoch;sky=a.weather;drift=a.drift!==false;previewEpoch=null;
     request={at:chosenEpoch,ids:morningIds,calendar:true};captured=null;pendingDeparture=null;
     ambience.depart();restart('atlas');
     restoreGame(sim,a);
     // The first paused frame must show motion here, not at departure.
-    if(sim.west?.water)setWater(sim,sim.epoch,sim.west.water);
+    if(sim.currentAt)setWater(sim,sim.epoch,sim.currentAt);
     orderBase=indicated(sim.own);visualTime=sim.time;
     checkpoints.clear();checkpoints.begin();sailing.reset();lastMap=-1;feedClock=-1;
     panel();syncClock();setClean(false);toggleHold(true);mapDirty=true;
@@ -641,6 +672,7 @@ function run(){
     paint:ui=>{
       // The same simulation object now holds the checkpoint's VHF history.
       radio.reset();
+      manualSea=cleanConditions(sim.conditions);helmTune.set(manualSea);
       orderBase=ui.orderBase;visualTime=ui.visualTime;
       sailing.reset();lastMap=-1;feedClock=-1;
       setRate(0);panel();syncClock();setClean(false);
@@ -730,8 +762,11 @@ function run(){
   function chooseWeather(target,wx){
     target.feed.weatherMissing=!wx;
     target.feed.weather=wx??presetWeather('fair',target.own,target.epoch);
-    if(wx?.weatherFetched&&target.currentAt)setWater(target,target.epoch,target.currentAt);
     if(view.windOverride!=null)target.feed.weather={...target.feed.weather,wind:view.windOverride,wave:undefined,waveTime:undefined};
+    target.feed.baseWeather=target.feed.weather;
+    target.feed.weather=adjustedWeather(target.feed.baseWeather,target.conditions);
+    if(target.currentAt&&(wx?.weatherFetched||target.conditions?.current!=null||target.conditions?.set!=null))
+      setWater(target,target.epoch,target.currentAt);
   }
   async function sampleNow(target,mode){
     const trip=departureFeeds(target.own,mode,request,sky,target.epoch);
@@ -742,7 +777,7 @@ function run(){
     target.feed.presetTime=mode==='morning';
     target.feed.simulated=mode==='morning'&&!!request.simulated;
     target.feed.historyRequested=mode==='morning'&&!!request.history;
-    target.feed.weather=presetWeather(sky,target.own,trip.start)??savedWeather(target.own,trip.start);
+    chooseWeather(target,presetWeather(sky,target.own,trip.start)??savedWeather(target.own,trip.start));
     if(request.scene)installScene(target,request.scene);
     const current=()=>target===sim&&pendingDeparture===trip;
     try{
@@ -864,7 +899,10 @@ function run(){
       $('leavePark').focus({preventScroll:true});
     }
     document.body.classList.toggle('parked',sim.atPark);
-    sim.driftOff=!drift;
+    sim.conditions=sim.syowa?{}:manualSea;
+    sim.driftOff=!drift&&sim.conditions.current==null&&sim.conditions.set==null;
+    $('helmConditions').hidden=!!sim.syowa;
+    helmTune.set(sim.conditions);helmTune.close();
     if(sim.west&&!drift)resetWest(sim,false,sim.epoch);
     visualTime=0;lastMap=-1;sailing.reset();
     // Long-range steering is also available on the AIS-enabled Cuba chart.
@@ -1909,6 +1947,7 @@ function run(){
     const second=Math.floor((sim.epoch+sim.time*1000)/1000)+Math.floor(wall/60000);
     if(feedClock!==second||mapDirty){
       renderFeeds(sim,t,tr,wall,waiting,view.defaultWind);
+      helmTune.readings();
       if(sim.west){
         const {feed:f,current:c,west:v}=sim;
         if(f.localSample&&!f.historyRequested){
@@ -1916,7 +1955,7 @@ function run(){
           t('aisAge',sim.traffic.some(t=>t.etajima&&t.active)?tr('江田島フェリー・時刻表模擬','Etajima · timetable simulation'):tr('現地の船は実時間取得で配置','Capture to place local traffic'));t('aisDelay','');
         }
         const source=(v.local?.forecast||(!v.local&&v.tide.forecast&&v.inKuru))?tr('公表推算を補間','Forecast interpolated'):tr('模擬潮流','Model current');
-        if(!c?.pointForecast)t('currentStatus',c?.speed>.002?source+' '+String(Math.round(c.direction)%360).padStart(3,'0')+'° '+(c.speed/KNOT).toFixed(2)+' kt':tr('局地潮流なし・範囲外または転流','No local flow applied'));
+        if(!c?.pointForecast&&!c?.manual)t('currentStatus',c?.speed>.002?source+' '+String(Math.round(c.direction)%360).padStart(3,'0')+'° '+(c.speed/KNOT).toFixed(2)+' kt':tr('局地潮流なし・範囲外または転流','No local flow applied'));
         t('projectionNote',tr('実際の余裕高は未確認','Actual clearance unknown'));
       }
       if(sim.syowa){
@@ -1924,11 +1963,11 @@ function run(){
         t('aisAge',tr('実AIS不使用・参考線は推定','No AIS · estimated track'));
       }else if(regions[sim.mode]?.long)t('aisAge',tr('架空交通・参考線は推定','Synthetic traffic · estimated track'));
       if(sim.mode==='ondoKure'){
-        t('currentStatus',tr('現地の流向・流速は未確認','Local current unconfirmed'));
+        if(!sim.current?.manual)t('currentStatus',tr('現地の流向・流速は未確認','Local current unconfirmed'));
         t('projectionNote',tr('橋下余裕は未確認','Actual clearance unknown'));
       }
       if(sim.ocean)t('projectionNote',tr('水深資料は一部のみ・実航海不可','Partial soundings · not for navigation'));
-      if(sim.driftOff&&sim.mode!=='ondoKure')t('currentStatus',tr('潮流の影響 OFF','Current drift OFF'));
+      if(sim.driftOff&&!sim.current?.manual&&sim.mode!=='ondoKure')t('currentStatus',tr('潮流の影響 OFF','Current drift OFF'));
       const fallbackAIS=publicEdition&&sim.feed.failed&&!waiting;
       $('oceanData').classList.toggle('aisUnavailable',!!fallbackAIS);
       $('oceanData').classList.toggle('aisLoading',!!waiting);
@@ -1977,7 +2016,7 @@ function run(){
       if(sim.crossing)t('projectionNote',crossingText(sim.crossing,tr).status);
       if(sim.anchor?.override)t('weatherStatus',tr('演習風 ','Exercise wind ')+sim.anchor.from+'° '+sim.anchor.wind.toFixed(1)+' m/s');
       else if(sim.own.rig?.userWind)t('weatherStatus',tr('指定風 ','Custom wind ')+sim.own.rig.from+'° '+sim.own.rig.ms.toFixed(1)+' m/s');
-      else if(view.windOverride!=null)t('weatherStatus',tr('風速指定 ','Wind override ')+view.windOverride.toFixed(1)+' m/s');
+      else if(view.windOverride!=null&&!sim.feed?.weather?.manualWind)t('weatherStatus',tr('風速指定 ','Wind override ')+view.windOverride.toFixed(1)+' m/s');
       feedClock=second;
     }
 
@@ -2011,7 +2050,7 @@ function run(){
   }
   const drawWinter=winterControls(()=>sim,()=>{mapDirty=true;setBow(false);});
   function openWinter(){
-    launch.close();previewEpoch=null;select.value='yoshikura-escort150';
+    manualSea={};launch.close();previewEpoch=null;select.value='yoshikura-escort150';
     sky='fair';chosenEpoch=Date.parse('2026-12-31T16:08:00+09:00');drift=false;captured=null;
     request={at:chosenEpoch,ids:[],y4:true};restart('y4');
   }

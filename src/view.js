@@ -711,9 +711,11 @@ function buildView(canvas,terrain,coast,reduced,renderer){
     const sheltered=canal&&(waterY>0||sim.west.lock||
       sim.west.locks.some(l=>Math.hypot(b.x-l.x,b.z-l.z)<l.totalLength*.5+300));
     const {visibility,rain,wave}=seaConditions(wx);
-    const forced=sim.anchor?.override?sim.anchor.wind:own.rig?.userWind?null:env.windOverride;
+    const forced=sim.anchor?.override?sim.anchor.wind:(own.rig?.userWind||wx?.manualWind)?null:env.windOverride;
     const from=sim.anchor?.override?sim.anchor.from:wx?.from;
-    const wind=env.setWind(forced??wx?.wind??defaultWind,forced==null&&wx?wave:null,from,forced==null?wx:null);
+    // A local anchor or URL wind override need not discard a chosen wave height.
+    const sea=forced==null||wx?.manualWave?wx:null;
+    const wind=env.setWind(forced??wx?.wind??defaultWind,sea?wave:null,from,sea);
     const plan=overview&&!bow&&!mikura;
     const inBay=!sim.west||sim.west.geography.mode==='bay';
     const wet=clamp(Math.sqrt(rain/18),0,1);
@@ -869,6 +871,13 @@ function buildView(canvas,terrain,coast,reduced,renderer){
       const height=(pin?3.3:.55)+(escort?6:foil?5+groups.get(ownId).children[0].position.y:civil?11:0)+r*Math.sin(a);
       camera.position.set(b.x-d*Math.sin(yaw),lowSea?Math.max(3.6,height):height,b.z+d*Math.cos(yaw));
       camera.rotation.set(-a+(pin?0:cutter?-.047+.114*sailView:(escort||civil) ? -.038 : .038),-yaw,0,'YXZ');
+      // Keep a low chase camera clear of large manual crests without
+      // bobbing the eye on each wave or changing the bridge viewpoint.
+      if(sea?.manualWave&&!overview&&camera.position.y<env.maxCrest+.25){
+        const lift=env.maxCrest+.25-camera.position.y;
+        camera.position.y+=lift;
+        camera.rotateX(-Math.atan2(lift,d));
+      }
       camera.fov=47;
       // Frame the whole tidal crossing on arrival. Blend to the ordinary
       // chase camera as the boat leaves, or the player rotates or zooms.

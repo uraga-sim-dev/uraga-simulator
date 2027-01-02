@@ -222,6 +222,12 @@ const terms={
   "s　風浪": "s  Wind waves",
   "m　うねり": "m  Swell",
   "海流": "Current",
+  "手動指定": "Custom",
+  "風速": "Wind speed",
+  "風向": "Wind from",
+  "波高": "Wave height",
+  "流速": "Current speed",
+  "流向": "Current to",
   "日出": "Sunrise",
   "日没": "Sunset",
   "太陽高度は船位と日時から計算": "Solar elevation calculated for ship position and time",
@@ -880,7 +886,7 @@ export function oceanLabels(root){
     const walk=document.createTreeWalker(scope,NodeFilter.SHOW_TEXT);
     let node;
     while(node=walk.nextNode()){
-      if(node.parentElement.closest('style,#oceanGhost,.ghostTag'))continue;
+      if(node.parentElement.closest('style,#oceanGhost,.ghostTag,.seaTune'))continue;
       const value=originals.get(node)??node.nodeValue;
       if(!value.trim())continue;
       write(node,value);

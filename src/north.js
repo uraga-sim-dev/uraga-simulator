@@ -1,5 +1,7 @@
 import {voyageClock,watchVoyage} from './voyage-clock.js';
 import {oceanLabels} from './north-en.js';
+import {cleanConditions} from './conditions.js';
+import {conditionControls} from './condition-controls.js';
 import {requestPersistence,shipKey,saveShipValue} from './device-store.js';
 import {ghostSession} from './ghost-session.js';
 import {automatic,openRecords,seaEntry} from './atlas-store.js';
@@ -86,6 +88,7 @@ const setup=`
        <label class="tick"><input id="lightSnow" type="checkbox">降雪描画を軽くする</label>
        <label class="polar tick"><input id="water" type="checkbox" checked>船首の融雪散水</label>
      </div>
+     <div id="seaSetupConditions"></div>
      <div id="formationList"></div>
     </details>
     <div id="brief"></div>
@@ -118,6 +121,7 @@ const helm=`
  <div><b>視界不良　減速・見張り強化</b><span id="mistSignal"></span><small>模擬レーダー　北上・3 NM<br>緑は周辺船　橙は船首方向</small></div></div>
  <details><summary>気象・船団・画質・ゴースト・入港情報</summary>
  ${select('expQuality','操船時の画質',qualityOptions)}
+ <div id="seaHelmConditions"></div>
  <div id="oceanGhost"></div>
  ${select('underway','天候変更', {live:'実天候優先',estimate:'推定天候',...Object.fromEntries(['晴れ','曇り','霧','雨','みぞれ','降雪','地吹雪','吹雪','凍雨'].map(k=>[k,'手動 · '+k]))})}
  <div id="expMore"></div><small id="gulfRights" hidden>${gulfCredit}</small><small id="solarSource" hidden><a href="https://www.swpc.noaa.gov/products/aurora-30-minute-forecast" target="_blank" rel="noopener">NOAA SWPC</a> · <a href="https://github.com/uraga-sim-dev/uraga-simulator/blob/main/AURORA.md" target="_blank" rel="noopener">オーロラの出典と推定 ↗</a></small><small id="hokkaidoSource" hidden><a href="https://www.jma.go.jp/bosai/amedas/" target="_blank" rel="noopener">気象庁アメダス</a> · <a href="https://www.jma.go.jp/bosai/seawarning/" target="_blank" rel="noopener">海上警報・予報</a> · 海上は推定</small><small>${attribution}</small></details></div>
@@ -146,6 +150,7 @@ const helm=`
 const posText=p=>Math.abs(p.lat).toFixed(4)+(p.lat>=0?'°N':'°S')+'　'+Math.abs(p.lon).toFixed(4)+(p.lon>=0?'°E':'°W');
 const fmtIce=i=>i.kind+'　'+i.conc.toFixed(1)+'/10　推定 '+i.thickness.toFixed(2)+' m'+(i.nordic?'':'　RIO '+(i.rio??'—'));
 const fmtWx=w=>w.kind+'　'+w.temp.toFixed(1)+'°C　風 '+Math.round(w.windDir)+'° '+w.windMS.toFixed(1)+' m/s';
+const customCurrent=w=>w.manualCurrent?'　海流 '+Math.round(w.currentDir)+'° '+w.currentKt.toFixed(1)+' kt':'';
 function detail(w){
   const r=x=>x.toFixed(1),at=w.at?'　取得 '+utc(w.at):'';
   return [w.source+at,'突風 '+r(w.gust)+' m/s　気圧 '+Math.round(w.pressure)+' hPa　湿度 '+Math.round(w.humidity)+'%',
@@ -168,6 +173,26 @@ export function openNorth(T,tools){
   let gulfZoom=false,solar,lights,fetchingAurora,lastSolar=-Infinity;
   const sailing=voyageClock(.25);
   let stored=null,frame,lastUI=0,lastMap=0,zoom=2,full=false,changed=false,locked=false,radio='',until=0;
+  const english=()=>document.documentElement.lang==='en';
+  let preview;
+  const sample=()=>{
+    const p=s??preview;
+    if(!p)return {};
+    const w=forecast({...p,conditions:undefined},feeds.weather);
+    return {wind:w.windMS,from:w.windDir,wave:w.wave,current:w.currentKt,set:w.currentDir};
+  };
+  const setupTune=conditionControls($('seaSetupConditions'),{english,sample,onChange:conditions=>{
+    if(locked||!opts||s)return;
+    opts.conditions=cleanConditions(conditions);
+    changed=true;
+    check();
+  }});
+  const helmTune=conditionControls($('seaHelmConditions'),{english,sample,onChange:conditions=>{
+    if(!s)return;
+    s.conditions=opts.conditions=cleanConditions(conditions);
+    setupTune.set(s.conditions);
+    lastUI=0;
+  }});
   const message=text=>{radio=text;until=performance.now()+3600;};
   const record=()=>s&&!s.done?seaEntry(s,opts):null;
   const autoRecord=automatic(record,signal);
@@ -238,6 +263,7 @@ export function openNorth(T,tools){
     const group=groupFor(route);
     gulfZoom=false;$('gulfChartTools').hidden=!route.gulf;
     if(restore)opts={...opts,...restore,ship:fleet(group).find(h=>h.id===restore.ship.id)};
+    if(opts.conditions)opts.conditions=cleanConditions(opts.conditions);
     opts.rate=savedRate(opts.rate)??20;
     for(const b of root.querySelectorAll('[data-region]'))b.setAttribute('aria-pressed',String(group===b.dataset.region));
     root.classList.toggle('temperate',!polar(region));
@@ -272,6 +298,7 @@ export function openNorth(T,tools){
       .map(p=>[p.name,posText(p),p.note].filter(Boolean).join('　')).join('\n')||'岸壁と水深は未確認。入港位置は模擬用です。');
     if(old!==region||!landReady)requestLand(region);
     feeds={};check();overview();refresh(embark(opts,track),true);
+    setupTune.set(opts.conditions??{});
   }
   function overview(){
     if(s)return;
@@ -294,6 +321,8 @@ export function openNorth(T,tools){
   }
   function check(){
     const st=embark(opts,track),lim=limits(opts,track);
+    preview=st;
+    setupTune.readings();
     const {w,ice}=sampleState(st,feeds),v=opts.ship;
     put('totalMiles',nm(st.until-st.at)+'　約 '+Math.round((st.until-st.at)/1000).toLocaleString()+' km');
     put('shipSummary',[v.iceClass,v.length+' × '+v.beam+' m','喫水 '+v.draft+' m',utc(st.epoch)].filter(Boolean).join('　'));
@@ -303,7 +332,7 @@ export function openNorth(T,tools){
     $('phenomenon').disabled=opts.weather!=='manual';$('manual').disabled=opts.mode!=='manual';
     $('role').disabled=opts.formation==='solo';$('permit').disabled=opts.region!=='ne';
     for(const item of $('toLeg').options)item.disabled=Number(item.value)<=opts.start;
-    let info=fmtWx(w)+'　波 '+w.wave.toFixed(1)+' m　'+w.source;
+    let info=fmtWx(w)+'　波 '+w.wave.toFixed(1)+' m'+customCurrent(w)+'　'+w.source;
     if(hokkaido(st))info+='\n'+[w.visibilityText,packText(w.pack)].filter(Boolean).join('　');
     $('legTableBox').classList.toggle('polar',!ice?.nordic);
     if(ice){
@@ -399,7 +428,7 @@ export function openNorth(T,tools){
       ship:fleet(id).find(v=>v.id==='research')});
     changed=true;check();
   };
-  $('expSetup').onchange=e=>{if(!locked)update(e.target.id);};
+  $('expSetup').onchange=e=>{if(!locked&&!e.target.closest('#seaSetupConditions'))update(e.target.id);};
   $('expChart').onclick=e=>{
     const hit=hits.find(({xy:[x,y]})=>Math.hypot(e.offsetX-x,e.offsetY-y)<15);
     if(hit&&!locked)chooseLeg(hit.i);
@@ -407,6 +436,7 @@ export function openNorth(T,tools){
   window.addEventListener('resize',overview,{signal});
   window.addEventListener('uraga-language',()=>{
     labels.refresh();
+    setupTune.language();helmTune.language();
     lastUI=lastMap=0;
     overview();
   },{signal});
@@ -422,6 +452,7 @@ export function openNorth(T,tools){
       for(const k of ['start','end','season','formation','role','mode','manual','weather','phenomenon','easy','rate','permit','water','lightSnow']){
         if(typeof saved.options?.[k]===typeof o[k])o[k]=saved.options[k];
       }
+      if(saved.options?.conditions)o.conditions=cleanConditions(saved.options.conditions);
       o.ship=v;
       const base=embark(o,t);
       for(const k of ['lat','lon','at','epoch','heading','order','speed','helm','rudder','yaw','driftX','driftZ','snow','icing','elapsed','index','pilot','rate','segment','weather','phenomenon','season','rejoining','pivoting','heel','windage','addedMass']){
@@ -495,7 +526,7 @@ export function openNorth(T,tools){
     }
     put('expLocation',(s.id==='me-japan'||s.id==='me-yanbu')?(s.done?s.goal:s.segment+' → '+s.goal):regions[groupFor(track.route)]+'　'+s.segment);
     put('expTime',utc(s.epoch));put('expPos',posText(s)+'　水深未確認');
-    put('expWx',fmtWx(w)+'　波 '+w.wave.toFixed(1)+' m　視程 '+(w.visibility/1000).toFixed(1)+' km');
+    put('expWx',fmtWx(w)+'　波 '+w.wave.toFixed(1)+' m　視程 '+(w.visibility/1000).toFixed(1)+' km'+customCurrent(w));
     put('expIce',i?fmtIce(i)+'　'+i.status:packText(w.pack));
     put('expAge',[w.source,w.at?'取得 '+utc(w.at):'',i?.source,w.visibilityText].filter(Boolean).join('　'));
     $('hokkaidoSource').hidden=!hokkaido(s);
@@ -625,7 +656,7 @@ export function openNorth(T,tools){
       }).finally(()=>{clearTimeout(timer);if(c===fetchingAurora)fetchingAurora=null;});
     }
     lights=scene.draw(s,track,w,ice,now/1000,solar);
-    if(now-lastUI>180||!lastUI){info(w,ice);lastUI=now;}
+    if(now-lastUI>180||!lastUI){info(w,ice);helmTune.readings();lastUI=now;}
     if(now-lastMap>(full?1300:450)||!lastMap){
       chartView($('expMini'),track,s,full?0:[.5,1.5,5,20,80,300][zoom],true,true,ice);lastMap=now;
     }
@@ -638,6 +669,7 @@ export function openNorth(T,tools){
       if(signal.aborted)return;
       if(!landReady){retryLaunch=[resume,docking,loadOil];return;}
       const st=resume??embark(opts,track);
+      if(st.conditions||opts.conditions)st.conditions=opts.conditions=cleanConditions(st.conditions??opts.conditions);
       st.rate=savedRate(st.rate)??1;
       if(st.dock)st.rate=Math.min(20,st.rate);
       if(!resume&&!docking&&manualStart)st.pilot=false;
@@ -658,6 +690,8 @@ export function openNorth(T,tools){
       if(signal.aborted){closeScene();return;}
       if(cells.length)placeGulf(st,cells);
       s=st;$('expSail').classList.toggle('oilVoyage',s.id==='me-japan'||s.id==='me-yanbu'||hasOilBerth(s));ghostShip={...s.ship,model:shape(s.ship)};
+      helmTune.set(s.conditions??{});
+      helmTune.close();
       $('oceanGhost').hidden=!!s.ship.patrol;
       if(s.ship.patrol)ghosts.terminate();
       assistControls();
@@ -779,7 +813,7 @@ export function openNorth(T,tools){
   $('viewTrip').onclick=()=>{const bridge=scene.view();put('dockCam','接続を見る');put('viewTrip',bridge?'船外':'船橋');$('tripWiper').hidden=!bridge;};
   $('tripWiper').onclick=()=>{put('tripWiper',scene.wiper()?'ワイパー 入':'ワイパー 切');};
   window.addEventListener('keydown',e=>{
-    if(!s||$('ghostEnd').open||e.target?.matches('input,select')||e.metaKey||e.ctrlKey||e.altKey)return;
+    if(!s||$('ghostEnd').open||e.target?.matches('input,select')||e.target?.closest?.('.seaTune')||e.metaKey||e.ctrlKey||e.altKey)return;
     if(!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','Space'].includes(e.code))return;
     if((s.dock||secured(s))&&e.code!=='Space')return;
     if(e.code==='Space')$('expPause').click();
